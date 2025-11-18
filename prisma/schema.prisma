@@ -1,0 +1,47 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model KnowledgeItem {
+  id              String   @id @default(cuid())
+  communityId     String
+  title           String
+  summaryMarkdown String   @db.Text
+  contentRefJson  Json     // Can store URLs, file paths, or inline content
+  tagsJson        Json     // Array of tags
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  ritualLinks KnowledgeRitualLink[]
+
+  @@index([communityId])
+  @@index([createdAt])
+  @@map("knowledge_items")
+}
+
+model KnowledgeRitualLink {
+  id               String   @id @default(cuid())
+  knowledgeItemId  String
+  ritualRefJson    Json     // Reference to the ritual (name, description, etc.)
+  relationshipType String   // 'supports' | 'originates_from' | 'applies_to'
+  notesMarkdown    String   @db.Text
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  knowledgeItem KnowledgeItem @relation(fields: [knowledgeItemId], references: [id], onDelete: Cascade)
+
+  @@index([knowledgeItemId])
+  @@index([relationshipType])
+  @@index([createdAt])
+  @@map("knowledge_ritual_links")
+}
