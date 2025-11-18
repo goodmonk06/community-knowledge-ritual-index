@@ -10,20 +10,109 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model KnowledgeItem {
+// ============================================================================
+// CORE ENTITIES
+// ============================================================================
+
+model Community {
   id              String   @id @default(cuid())
-  communityId     String
-  title           String
-  summaryMarkdown String   @db.Text
-  contentRefJson  Json     // Can store URLs, file paths, or inline content
-  tagsJson        Json     // Array of tags
+  name            String
+  description     String?  @db.Text
+  slug            String   @unique
+  settingsJson    Json     @default("{}")  // Community-specific settings
+  memberCount     Int      @default(0)
+  status          String   @default("active")  // active, archived, pending
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   // Relations
-  ritualLinks KnowledgeRitualLink[]
+  knowledgeItems    KnowledgeItem[]
+  categories        KnowledgeCategory[]
+  ritualTemplates   RitualTemplate[]
+  users             User[]
+  practiceLogs      PracticeLog[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([createdAt])
+  @@map("communities")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String
+  profileJson     Json     @default("{}")  // Avatar, bio, preferences, etc.
+  status          String   @default("active")  // active, inactive, suspended
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  communityId          String?
+  community            Community?           @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  createdKnowledgeItems KnowledgeItem[]
+  practiceLogs         PracticeLog[]
+  insights             Insight[]
+
+  @@index([email])
+  @@index([communityId])
+  @@index([status])
+  @@map("users")
+}
+
+model KnowledgeCategory {
+  id              String   @id @default(cuid())
+  communityId     String
+  name            String
+  description     String?  @db.Text
+  parentId        String?  // For hierarchical categories
+  slug            String
+  color           String?  // Hex color for UI
+  icon            String?  // Icon identifier
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  community       Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  parent          KnowledgeCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children        KnowledgeCategory[] @relation("CategoryHierarchy")
+  knowledgeItems  KnowledgeItem[]
+
+  @@unique([communityId, slug])
+  @@index([communityId])
+  @@index([parentId])
+  @@index([sortOrder])
+  @@map("knowledge_categories")
+}
+
+model KnowledgeItem {
+  id              String   @id @default(cuid())
+  communityId     String
+  categoryId      String?
+  createdById     String?
+  title           String
+  summaryMarkdown String   @db.Text
+  contentRefJson  Json     // Can store URLs, file paths, or inline content
+  tagsJson        Json     // Array of tags
+  metadata        Json     @default("{}")  // Flexible metadata
+  status          String   @default("published")  // draft, published, archived
+  viewCount       Int      @default(0)
+  practiceCount   Int      @default(0)  // Denormalized count of related practice logs
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  community       Community            @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  category        KnowledgeCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdBy       User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  ritualLinks     KnowledgeRitualLink[]
+  insights        Insight[]
 
   @@index([communityId])
+  @@index([categoryId])
+  @@index([createdById])
+  @@index([status])
   @@index([createdAt])
   @@map("knowledge_items")
 }
@@ -34,6 +123,7 @@ model KnowledgeRitualLink {
   ritualRefJson    Json     // Reference to the ritual (name, description, etc.)
   relationshipType String   // 'supports' | 'originates_from' | 'applies_to'
   notesMarkdown    String   @db.Text
+  metadata         Json     @default("{}")
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -44,4 +134,88 @@ model KnowledgeRitualLink {
   @@index([relationshipType])
   @@index([createdAt])
   @@map("knowledge_ritual_links")
+}
+
+// ============================================================================
+// PRACTICE TRACKING
+// ============================================================================
+
+model RitualTemplate {
+  id              String   @id @default(cuid())
+  communityId     String
+  name            String
+  description     String   @db.Text
+  typeJson        Json     // Type-specific configuration (meditation, exercise, etc.)
+  defaultFrequency String?  // Daily, Weekly, etc.
+  defaultDuration  String?  // Duration suggestion
+  tagsJson        Json     @default("[]")
+  metadata        Json     @default("{}")
+  isPublic        Boolean  @default(false)
+  usageCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  community       Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  practiceLogs    PracticeLog[]
+
+  @@index([communityId])
+  @@index([isPublic])
+  @@index([createdAt])
+  @@map("ritual_templates")
+}
+
+model PracticeLog {
+  id              String   @id @default(cuid())
+  userId          String
+  communityId     String
+  templateId      String?  // Optional reference to ritual template
+  ritualName      String   // Name of the ritual practiced
+  ritualType      String?  // meditation, exercise, journaling, etc.
+  durationMinutes Int?     // Actual duration
+  completedAt     DateTime @default(now())
+  notesMarkdown   String?  @db.Text
+  moodBefore      Int?     // 1-10 scale
+  moodAfter       Int?     // 1-10 scale
+  metadata        Json     @default("{}")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community       Community         @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  template        RitualTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  insights        Insight[]
+
+  @@index([userId])
+  @@index([communityId])
+  @@index([templateId])
+  @@index([completedAt])
+  @@index([ritualType])
+  @@map("practice_logs")
+}
+
+model Insight {
+  id                String   @id @default(cuid())
+  userId            String
+  knowledgeItemId   String?
+  practiceLogId     String?
+  title             String
+  contentMarkdown   String   @db.Text
+  tagsJson          Json     @default("[]")
+  isPrivate         Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  knowledgeItem     KnowledgeItem?   @relation(fields: [knowledgeItemId], references: [id], onDelete: SetNull)
+  practiceLog       PracticeLog?     @relation(fields: [practiceLogId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([knowledgeItemId])
+  @@index([practiceLogId])
+  @@index([isPrivate])
+  @@index([createdAt])
+  @@map("insights")
 }

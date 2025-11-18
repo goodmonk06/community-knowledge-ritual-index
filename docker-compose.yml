@@ -18,6 +18,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - knowledge-ritual-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: knowledge-ritual-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/knowledge_ritual_db?schema=public"
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - knowledge-ritual-network
 
 volumes:
   postgres_data:
+
+networks:
+  knowledge-ritual-network:
+    driver: bridge
